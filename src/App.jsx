@@ -15,7 +15,7 @@ const fetchUSGS = async ({ start, end, minMag, limit }) => {
   url.searchParams.set("starttime", start);
   url.searchParams.set("endtime", end);
   url.searchParams.set("minmagnitude", String(minMag));
-  url.searchParams.set("orderby", "time-asc");  git remote set-url origin https://github.com/NamPT29/earthquakes-explorer-vite.git  git remote set-url origin https://github.com/NamPT29/earthquakes-explorer-vite.git
+  url.searchParams.set("orderby", "time-asc");
   url.searchParams.set("limit", String(limit));
 
   const res = await fetch(url.toString());
@@ -100,18 +100,18 @@ function pearsonCorr(a, b) {
 function layoutWordCloud(words, width, height) {
   const result = [];
   if (!Array.isArray(words) || words.length === 0) return result;
-
+  // make font sizes a bit smaller to reduce collisions
   const max = d3.max(words, (d) => d.value) || 1;
-  const fontScale = d3.scaleSqrt().domain([1, max]).range([10, 48]);
+  const fontScale = d3.scaleSqrt().domain([1, max]).range([10, 40]);
 
   const centerX = width / 2,
     centerY = height / 2;
   const collide = (a, b) => {
     const bb = (w) => ({
-      l: w.x - w.w / 2,
-      r: w.x + w.w / 2,
-      t: w.y - w.h / 2,
-      b: w.y + w.h / 2,
+      l: w.x - w.w / 2 - 4, // add small padding
+      r: w.x + w.w / 2 + 4,
+      t: w.y - w.h / 2 - 2,
+      b: w.y + w.h / 2 + 2,
     });
     const A = bb(a),
       B = bb(b);
@@ -122,28 +122,32 @@ function layoutWordCloud(words, width, height) {
   const measure = (text, size) => {
     const key = text + "@" + size;
     if (measureCache.has(key)) return measureCache.get(key);
-    const w = 0.6 * size * text.length;
-    const h = size;
+    // slightly tighter width multiplier and small padding
+    const w = 0.55 * size * text.length + 6;
+    const h = size + 4;
     const box = { w, h };
     measureCache.set(key, box);
     return box;
   };
 
+  // reduce number of words to help spacing
   const sorted = [...words]
     .sort((a, b) => d3.descending(a.value, b.value))
-    .slice(0, 120);
+    .slice(0, 80);
+
   sorted.forEach((d) => {
-    const size = fontScale(d.value);
+    let size = fontScale(d.value);
     const text = d.key;
-    const rotate = Math.random() < 0.2 ? 90 : 0;
-    const box = measure(text, size);
+    const rotate = Math.random() < 0.18 ? 90 : 0;
+    let box = measure(text, size);
 
     let angle = 0;
     let radius = 0;
     let placed = null;
-    for (let k = 0; k < 2000; k++) {
-      angle += 0.35;
-      radius += 0.5;
+    // increase spiral step so items spread out more
+    for (let k = 0; k < 3000; k++) {
+      angle += 0.45;
+      radius += 0.9;
       const x = centerX + Math.cos(angle) * radius;
       const y = centerY + Math.sin(angle) * radius;
       const candidate = { text, size, x, y, rotate, w: box.w, h: box.h };
@@ -157,6 +161,11 @@ function layoutWordCloud(words, width, height) {
       if (!overlaps) {
         placed = candidate;
         break;
+      }
+      // if we find overlaps frequently, try shrinking a bit and retry
+      if (k % 400 === 0 && size > 10) {
+        size = Math.max(10, Math.round(size * 0.9));
+        box = measure(text, size);
       }
     }
     if (!placed)
@@ -445,6 +454,81 @@ export default function App() {
       lr.slope * xMax + lr.intercept,
     ];
     return { xs, ys, r2: lr.r2, xMin, xMax, lineY };
+  }, [enriched]);
+
+  // NEW: Polar chart - Phân bố theo giờ trong ngày
+  const hourlyData = useMemo(() => {
+    const byHour = d3.rollup(
+      enriched,
+      (v) => v.length,
+      (d) => d.hour
+    );
+    const hours = Array.from({ length: 24 }, (_, i) => i);
+    return hours.map((h) => ({
+      hour: h,
+      count: byHour.get(h) || 0,
+    }));
+  }, [enriched]);
+
+  // NEW: Sunburst - Phân cấp vùng và độ lớn
+  const sunburstData = useMemo(() => {
+    // Nhóm theo region và magnitude range
+    const grouped = d3.rollup(
+      enriched,
+      (v) => v.length,
+      (d) => d.region || "Unknown",
+      (d) => {
+        const mag = d.mag || 0;
+        if (mag < 4) return "3.0-3.9";
+        if (mag < 5) return "4.0-4.9";
+        if (mag < 6) return "5.0-5.9";
+        return "6.0+";
+      }
+    );
+
+    const labels = [];
+    const parents = [];
+    const values = [];
+    const colors = [];
+
+    labels.push("Toàn cầu");
+    parents.push("");
+    values.push(0);
+    colors.push("#667eea");
+
+    // Top 8 regions
+    const topRegions = Array.from(grouped, ([region, magMap]) => ({
+      region,
+      total: d3.sum(Array.from(magMap.values())),
+    }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 8);
+
+    topRegions.forEach(({ region }) => {
+      const magMap = grouped.get(region);
+      if (!magMap) return;
+
+      const regionTotal = d3.sum(Array.from(magMap.values()));
+      labels.push(region);
+      parents.push("Toàn cầu");
+      values.push(regionTotal);
+      colors.push(d3.interpolateBlues(0.4 + Math.random() * 0.4));
+
+      magMap.forEach((count, magRange) => {
+        labels.push(`${region} - ${magRange}`);
+        parents.push(region);
+        values.push(count);
+        const colorScale = {
+          "3.0-3.9": "#4ade80",
+          "4.0-4.9": "#fbbf24",
+          "5.0-5.9": "#fb923c",
+          "6.0+": "#ef4444",
+        };
+        colors.push(colorScale[magRange] || "#94a3b8");
+      });
+    });
+
+    return { labels, parents, values, colors };
   }, [enriched]);
 
   // (3) Export CSV
@@ -975,6 +1059,136 @@ export default function App() {
                   style={{ width: "100%", height: 360 }}
                 />
               </div>
+
+              {/* NEW: Polar Chart */}
+              <div
+                style={{
+                  background: "#0b1226",
+                  borderRadius: 12,
+                  padding: "12px",
+                }}
+              >
+                <h3>Polar – Phân bố theo giờ trong ngày (UTC)</h3>
+                <Plot
+                  data={[
+                    {
+                      type: "barpolar",
+                      r: hourlyData.map((d) => d.count),
+                      theta: hourlyData.map((d) => d.hour * 15), // 360/24 = 15 degrees per hour
+                      marker: {
+                        color: hourlyData.map((d) => d.count),
+                        colorscale: "Viridis",
+                        showscale: true,
+                        colorbar: {
+                          title: "Số sự kiện",
+                          thickness: 10,
+                          len: 0.5,
+                        },
+                      },
+                      hovertemplate:
+                        "%{theta}° (giờ %{customdata}): %{r} sự kiện<extra></extra>",
+                      customdata: hourlyData.map((d) => d.hour),
+                    },
+                  ]}
+                  layout={{
+                    paper_bgcolor: "#0b1226",
+                    plot_bgcolor: "#0b1226",
+                    font: { color: "#e2e8f0" },
+                    margin: { t: 40, b: 40 },
+                    polar: {
+                      bgcolor: "#071224",
+                      radialaxis: {
+                        showticklabels: true,
+                        color: "#94a3b8",
+                      },
+                      angularaxis: {
+                        tickmode: "array",
+                        tickvals: [0, 45, 90, 135, 180, 225, 270, 315],
+                        ticktext: [
+                          "0h",
+                          "3h",
+                          "6h",
+                          "9h",
+                          "12h",
+                          "15h",
+                          "18h",
+                          "21h",
+                        ],
+                        color: "#94a3b8",
+                        direction: "clockwise",
+                      },
+                    },
+                  }}
+                  useResizeHandler
+                  style={{ width: "100%", height: 360 }}
+                />
+                <p
+                  style={{
+                    fontSize: "13px",
+                    color: "#94a3b8",
+                    marginTop: "8px",
+                    lineHeight: 1.6,
+                  }}
+                >
+                  <b>Chức năng:</b> Biểu đồ cực (polar) hiển thị phân bố động
+                  đất theo 24 giờ trong ngày (UTC). Mỗi cột đại diện cho một
+                  giờ, chiều cao thể hiện số lượng sự kiện. Màu sắc tương ứng
+                  với mật độ. Giúp phát hiện các giờ có hoạt động địa chấn cao
+                  bất thường (thường là ngẫu nhiên, nhưng có thể liên quan đến
+                  chuỗi dư chấn sau trận động đất lớn).
+                </p>
+              </div>
+
+              {/* NEW: Sunburst Chart */}
+              <div
+                style={{
+                  background: "#0b1226",
+                  borderRadius: 12,
+                  padding: "12px",
+                }}
+              >
+                <h3>Sunburst – Phân cấp vùng & độ lớn</h3>
+                <Plot
+                  data={[
+                    {
+                      type: "sunburst",
+                      labels: sunburstData.labels,
+                      parents: sunburstData.parents,
+                      values: sunburstData.values,
+                      marker: {
+                        colors: sunburstData.colors,
+                        line: { color: "#0b1226", width: 2 },
+                      },
+                      branchvalues: "total",
+                      hovertemplate:
+                        "<b>%{label}</b><br>Số sự kiện: %{value}<br>%{percentParent}<extra></extra>",
+                    },
+                  ]}
+                  layout={{
+                    paper_bgcolor: "#0b1226",
+                    plot_bgcolor: "#0b1226",
+                    font: { color: "#e2e8f0", size: 11 },
+                    margin: { t: 10, b: 10, l: 10, r: 10 },
+                  }}
+                  useResizeHandler
+                  style={{ width: "100%", height: 360 }}
+                />
+                <p
+                  style={{
+                    fontSize: "13px",
+                    color: "#94a3b8",
+                    marginTop: "8px",
+                    lineHeight: 1.6,
+                  }}
+                >
+                  <b>Chức năng:</b> Biểu đồ sunburst hiển thị phân cấp dữ liệu
+                  theo 2 tầng: vùng địa lý (tầng trong) và khoảng độ lớn (tầng
+                  ngoài - màu xanh lá: 3.0-3.9, vàng: 4.0-4.9, cam: 5.0-5.9, đỏ:
+                  6.0+). Diện tích mỗi phần tỷ lệ với số sự kiện. Click vào vùng
+                  để zoom in/out. Giúp so sánh tỷ lệ động đất mạnh/yếu giữa các
+                  vùng một cách trực quan.
+                </p>
+              </div>
             </div>
           </>
         )}
@@ -1048,13 +1262,25 @@ export default function App() {
                       lon: enriched.map((d) => d.lon),
                       lat: enriched.map((d) => d.lat),
                       text: enriched.map(
-                        (d) => `${d.timeLocal}\nM${d.mag} – ${d.place}`
+                        (d) => `${d.timeLocal} | M${d.mag} | ${d.place}`
                       ),
-                      hoverinfo: "text",
+                      hovertemplate: "%{text}<extra></extra>",
                       mode: "markers",
                       marker: {
-                        size: enriched.map((d) => 2 + (d.mag || 0) * 2),
-                        opacity: 0.7,
+                        sizemode: "area",
+                        sizeref: 2,
+                        size: enriched.map((d) => 6 + (d.mag || 0) * 3),
+                        color: enriched.map((d) => d.mag ?? 0),
+                        colorscale: "YlOrRd",
+                        cmin: d3.min(enriched, (d) => d.mag ?? 0),
+                        cmax: d3.max(enriched, (d) => d.mag ?? 0),
+                        colorbar: {
+                          title: "Magnitude",
+                          thickness: 10,
+                          len: 0.5,
+                        },
+                        line: { width: 0.6, color: "rgba(8,12,20,0.9)" },
+                        opacity: 0.85,
                       },
                     },
                   ]}
@@ -1062,15 +1288,21 @@ export default function App() {
                     geo: {
                       scope: "world",
                       projection: { type: "natural earth" },
+                      showland: true,
+                      landcolor: "#071224",
+                      showcountries: true,
+                      countrycolor: "#0b1226",
+                      showocean: true,
+                      oceancolor: "#071224",
                       bgcolor: "#0b1226",
                     },
                     paper_bgcolor: "#0b1226",
                     plot_bgcolor: "#0b1226",
                     font: { color: "#e2e8f0" },
-                    margin: { t: 10 },
+                    margin: { t: 6, b: 6, l: 6, r: 6 },
                   }}
                   useResizeHandler
-                  style={{ width: "100%", height: 360 }}
+                  style={{ width: "100%", height: 420 }}
                 />
               </div>
               <div
@@ -1082,18 +1314,44 @@ export default function App() {
                 }}
               >
                 <h3>WordCloud – từ khóa địa danh (place)</h3>
-                <svg width="100%" height="380" viewBox="0 0 700 380">
-                  {wcLayout.map((d, i) => (
-                    <text
-                      key={i}
-                      textAnchor="middle"
-                      transform={`translate(${d.x}, ${d.y}) rotate(${d.rotate})`}
-                      fontSize={d.size}
-                      fill="#93c5fd"
-                    >
-                      {d.text}
-                    </text>
-                  ))}
+                <svg
+                  width="100%"
+                  height="420"
+                  viewBox="0 0 700 420"
+                  style={{ background: "#071224", borderRadius: 8 }}
+                >
+                  <rect
+                    x="0"
+                    y="0"
+                    width="700"
+                    height="420"
+                    fill="#071224"
+                    rx="8"
+                  />
+                  {wcLayout.map((d, i) => {
+                    const max = d3.max(wcLayout, (w) => w.size) || 1;
+                    const t = d.size / max;
+                    const fill = d3.interpolateBlues(0.4 + 0.6 * t);
+                    return (
+                      <text
+                        key={i}
+                        textAnchor="middle"
+                        transform={`translate(${d.x}, ${d.y}) rotate(${d.rotate})`}
+                        fontSize={d.size}
+                        fill={fill}
+                        style={{
+                          fontFamily: "Inter, system-ui, Arial, sans-serif",
+                          fontWeight: 700,
+                          paintOrder: "stroke",
+                          stroke: "rgba(2,6,23,0.45)",
+                          strokeWidth: 0.6,
+                          pointerEvents: "none",
+                        }}
+                      >
+                        {d.text}
+                      </text>
+                    );
+                  })}
                 </svg>
               </div>
             </div>

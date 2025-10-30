@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>🌍 Mở Earthquakes Explorer</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: "Segoe UI", sans-serif;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .box {
+        background: rgba(0, 0, 0, 0.3);
+        padding: 50px;
+        border-radius: 20px;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        max-width: 700px;
+        text-align: center;
+      }
+      h1 {
+        font-size: 2.5em;
+        margin-bottom: 15px;
+      }
+      .spinner {
+        width: 60px;
+        height: 60px;
+        border: 5px solid rgba(255, 255, 255, 0.3);
+        border-top: 5px solid white;
+        border-radius: 50%;
+        margin: 30px auto;
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .status {
+        font-size: 1.2em;
+        margin: 20px 0;
+      }
+      .btn {
+        display: inline-block;
+        margin: 10px;
+        padding: 15px 30px;
+        background: #4caf50;
+        color: white;
+        border-radius: 50px;
+        text-decoration: none;
+        font-weight: 600;
+        transition: 0.3s;
+      }
+      .btn:hover {
+        background: #45a049;
+        transform: translateY(-2px);
+      }
+      .btn.blue {
+        background: #2196f3;
+      }
+      .btn.blue:hover {
+        background: #0b7dda;
+      }
+      .success {
+        color: #51cf66;
+        background: rgba(81, 207, 102, 0.2);
+        padding: 15px;
+        border-radius: 10px;
+        margin: 20px 0;
+      }
+      .error {
+        color: #ff6b6b;
+        background: rgba(255, 107, 107, 0.2);
+        padding: 15px;
+        border-radius: 10px;
+        margin: 20px 0;
+      }
+      .info {
+        margin-top: 30px;
+        padding: 20px;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 15px;
+        line-height: 1.8;
+        font-size: 0.95em;
+      }
+      .step {
+        background: rgba(255, 255, 255, 0.05);
+        padding: 12px;
+        margin: 10px 0;
+        border-radius: 8px;
+        border-left: 4px solid #60a5fa;
+      }
+      code {
+        background: rgba(0, 0, 0, 0.3);
+        padding: 3px 8px;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="box">
+      <h1>🌍 Earthquakes Explorer</h1>
+      <div class="spinner" id="spin"></div>
+      <div class="status" id="msg">Đang kiểm tra server...</div>
+      <div id="content"></div>
+    </div>
+    <script>
+      const msg = document.getElementById("msg");
+      const spin = document.getElementById("spin");
+      const content = document.getElementById("content");
+
+      async function check(port) {
+        return new Promise((resolve) => {
+          const t = setTimeout(() => resolve(false), 1000);
+          const i = new Image();
+          i.onload = i.onerror = () => {
+            clearTimeout(t);
+            resolve(true);
+          };
+          i.src = `http://localhost:${port}/vite.svg?_=${Date.now()}`;
+        });
+      }
+
+      async function init() {
+        msg.textContent = "🔍 Tìm Dev Server (5173)...";
+        if (await check(5173)) {
+          spin.style.display = "none";
+          msg.innerHTML =
+            '<div class="success">✅ Tìm thấy! Chuyển hướng...</div>';
+          setTimeout(() => (location.href = "http://localhost:5173/"), 1200);
+          return;
+        }
+
+        msg.textContent = "🔍 Tìm Preview Server (4173)...";
+        if (await check(4173)) {
+          spin.style.display = "none";
+          msg.innerHTML =
+            '<div class="success">✅ Tìm thấy! Chuyển hướng...</div>';
+          setTimeout(() => (location.href = "http://localhost:4173/"), 1200);
+          return;
+        }
+
+        spin.style.display = "none";
+        msg.innerHTML = '<div class="error">⚠️ Server chưa chạy</div>';
+        content.innerHTML = `
+                <div class="info">
+                    <p style="font-size:1.2em;margin-bottom:20px;"><strong>Vui lòng khởi động server:</strong></p>
+                    <div class="step"><strong>Cách 1:</strong> Mở terminal, chạy: <code>npm run dev</code></div>
+                    <div class="step"><strong>Cách 2:</strong> Mở terminal, chạy: <code>npm run preview</code></div>
+                    <p style="margin-top:20px;">Sau khi server chạy, nhấn nút bên dưới:</p>
+                </div>
+                <div>
+                    <button class="btn" onclick="location.reload()">🔄 Kiểm tra lại</button>
+                    <a href="http://localhost:5173/" class="btn blue" target="_blank">🌐 Thử Port 5173</a>
+                </div>
+            `;
+      }
+
+      init();
+    </script>
+  </body>
+</html>
